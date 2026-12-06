@@ -1,0 +1,9 @@
+.env
+.libtv-path
+.shim.pid
+logs/
+node_modules/
+*.log
+*.bak
+.DS_Store
+Thumbs.db

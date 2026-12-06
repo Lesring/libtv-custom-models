@@ -1,0 +1,20 @@
+{
+  "models": [
+    {
+      "id": "custom-vivix-w1.2",
+      "provider": "vivix",
+      "displayName": "Vivix W1.2（自定义）",
+      "alias": "Vivix",
+      "description": "走本地 shim → api.vivix.ai",
+      "upstreamModel": "vivix-w1.2"
+    },
+    {
+      "id": "custom-freeai-seedance",
+      "provider": "freeai",
+      "displayName": "FreeAI Seedance 2.0 漫剧（自定义）",
+      "alias": "FreeAI",
+      "description": "走本地 shim → freeai.token6688.com",
+      "upstreamModel": "seedance-2-0-manju-special"
+    }
+  ]
+}

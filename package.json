@@ -1,0 +1,34 @@
+{
+  "name": "libtv-custom-models",
+  "version": "1.0.0",
+  "private": false,
+  "type": "module",
+  "description": "One-click custom video models for LibTV Desktop (Vivix / FreeAI via local shim)",
+  "bin": {
+    "libtv-custom-enable": "./scripts/enable.mjs",
+    "libtv-custom-add-model": "./scripts/add-model.mjs",
+    "libtv-custom-disable": "./scripts/disable.mjs"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "enable": "node scripts/enable.mjs",
+    "disable": "node scripts/disable.mjs",
+    "add-model": "node scripts/add-model.mjs",
+    "models": "node scripts/add-model.mjs --list",
+    "patch": "node scripts/patch-libtv.mjs && node scripts/patch-client-inject.mjs",
+    "patch:urls": "node scripts/patch-libtv.mjs",
+    "patch:inject": "node scripts/patch-client-inject.mjs",
+    "unpatch": "node scripts/patch-client-inject.mjs --undo && node scripts/patch-libtv.mjs --undo"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "keywords": [
+    "libtv",
+    "video",
+    "vivix",
+    "freeai",
+    "shim"
+  ],
+  "license": "MIT"
+}

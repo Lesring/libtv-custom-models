@@ -1,0 +1,222 @@
+/** Custom video models — loaded from models.json */
+
+import { loadModelsConfig } from "./paths.js";
+
+function normalizeModel(raw) {
+  const id = String(raw.id || "").trim();
+  const provider = String(raw.provider || "").trim().toLowerCase();
+  if (!id || !provider) return null;
+  return {
+    id,
+    provider,
+    displayName: String(raw.displayName || raw.name || id).trim(),
+    alias: String(raw.alias || provider).trim(),
+    description: String(raw.description || "").trim(),
+    upstreamModel: String(raw.upstreamModel || "").trim(),
+  };
+}
+
+export function getCustomModels() {
+  return loadModelsConfig().models.map(normalizeModel).filter(Boolean);
+}
+
+export const CUSTOM_MODELS = getCustomModels();
+
+export const CUSTOM_MODEL_IDS = new Set(CUSTOM_MODELS.map((m) => m.id));
+
+export function resolveCustomProvider(modelId) {
+  const id = String(modelId || "");
+  const hit = getCustomModels().find((m) => m.id === id);
+  if (hit) return hit.provider;
+  if (id.startsWith("custom-vivix")) return "vivix";
+  if (id.startsWith("custom-freeai")) return "freeai";
+  return null;
+}
+
+function parseMeta(tool) {
+  if (!tool?.metadata) return null;
+  if (typeof tool.metadata === "object") return { ...tool.metadata };
+  try {
+    return JSON.parse(tool.metadata);
+  } catch {
+    return null;
+  }
+}
+
+function stringifyMeta(meta) {
+  return JSON.stringify(meta);
+}
+
+function pickVideoTemplate(tools) {
+  if (!Array.isArray(tools)) return null;
+  const videos = tools.filter((t) => String(t.type || "").toLowerCase() === "video");
+  const ranked = [...videos].sort((a, b) => {
+    const am = JSON.stringify(a.metadata || "").length;
+    const bm = JSON.stringify(b.metadata || "").length;
+    return am - bm;
+  });
+  return ranked[0] || null;
+}
+
+function applyDisplayName(meta, displayName) {
+  const next = { ...meta };
+  for (const key of ["modelName", "name", "title", "label", "displayName", "showName"]) {
+    if (key in next || key === "modelName" || key === "name" || key === "displayName") {
+      next[key] = displayName;
+    }
+  }
+  if (next.nameI18n && typeof next.nameI18n === "object") {
+    next.nameI18n = { ...next.nameI18n, zh: displayName, en: displayName, "zh-CN": displayName };
+  }
+  if (next.i18n && typeof next.i18n === "object") {
+    next.i18n = { ...next.i18n, name: displayName };
+  }
+  return next;
+}
+
+export function buildCustomTool(templateTool, custom) {
+  const baseMeta = parseMeta(templateTool) || {
+    modelKey: custom.id,
+    modelVendor: "custom",
+    modelName: custom.displayName,
+    generateTypes: ["text2video", "image2video", "mixed2video"],
+    properties: {
+      prompt: { type: "string" },
+      modeType: {
+        type: "string",
+        enum: ["text2video", "image2video", "mixed2video"],
+      },
+      duration: { type: "number", default: 8 },
+      settings: {
+        type: "object",
+        properties: {
+          aspectRatio: { type: "string", enum: ["16:9", "9:16", "1:1"], default: "16:9" },
+          resolution: { type: "string", enum: ["720p", "1080p"], default: "720p" },
+        },
+      },
+    },
+    config: {
+      generateTypes: ["text2video", "image2video", "mixed2video"],
+    },
+  };
+
+  let meta = { ...baseMeta };
+  meta.modelKey = custom.id;
+  meta.modelVendor = meta.modelVendor || "custom";
+  meta = applyDisplayName(meta, custom.displayName);
+  delete meta.memberOnly;
+  delete meta.vipOnly;
+  delete meta.disabled;
+  delete meta.offline;
+  if (meta.config && typeof meta.config === "object") {
+    meta.config = { ...meta.config };
+    delete meta.config.memberOnly;
+  }
+
+  const tool = {
+    ...(templateTool && typeof templateTool === "object" ? templateTool : {}),
+    toolKey: custom.id,
+    type: "video",
+    defaultFlag: 0,
+    name: custom.displayName,
+    description: custom.description,
+    metadata: stringifyMeta(meta),
+  };
+  delete tool.id;
+  delete tool.uuid;
+  delete tool.toolId;
+  return tool;
+}
+
+export function injectCustomTools(payload) {
+  if (!payload || typeof payload !== "object") return payload;
+  const root = payload.data && typeof payload.data === "object" ? payload.data : payload;
+  const tools = root.tools;
+  if (!Array.isArray(tools)) return payload;
+
+  const template = pickVideoTemplate(tools);
+  const models = getCustomModels();
+  const existing = new Set(
+    tools.map((t) => {
+      const meta = parseMeta(t);
+      return meta?.modelKey || t.toolKey;
+    }),
+  );
+
+  const extras = [];
+  for (const custom of models) {
+    if (existing.has(custom.id)) continue;
+    extras.push(buildCustomTool(template, custom));
+  }
+
+  if (!extras.length) return payload;
+
+  const nextTools = [...extras, ...tools];
+  if (payload.data && payload.data.tools) {
+    return { ...payload, data: { ...payload.data, tools: nextTools } };
+  }
+  return { ...payload, tools: nextTools };
+}
+
+const DEFAULT_ICON =
+  "https://libtv-res.liblib.art/upload-images/70a305c50c704a778db114468830617b/43df57d720f983795db62c96952a44a86d1bc27a.png";
+
+export function buildSupportVideoEntry(custom, template) {
+  const icon = template?.icon || DEFAULT_ICON;
+  return {
+    modelKey: custom.id,
+    modelName: custom.displayName,
+    aliasName: custom.alias || (custom.provider === "vivix" ? "Vivix" : "FreeAI"),
+    platform: ["web", "app", "pc"],
+    description: custom.description,
+    vip: false,
+    studio: true,
+    prefix: [],
+    labels: ["自定义"],
+    icon,
+    estimatedTime: "3min",
+  };
+}
+
+export function injectSupportModels(supportJson) {
+  if (!supportJson || typeof supportJson !== "object") return supportJson;
+  const video = Array.isArray(supportJson.video) ? [...supportJson.video] : [];
+  const existing = new Set(video.map((v) => v?.modelKey).filter(Boolean));
+  const template = video.find((v) => v?.icon) || video[0] || null;
+  const extras = [];
+  for (const custom of getCustomModels()) {
+    if (existing.has(custom.id)) continue;
+    extras.push(buildSupportVideoEntry(custom, template));
+  }
+  if (!extras.length) return supportJson;
+  return { ...supportJson, video: [...extras, ...video] };
+}
+
+export function injectSupportModelsResponse(payload) {
+  if (!payload || typeof payload !== "object") return payload;
+  const data = payload.data;
+  if (!data || typeof data !== "object") return payload;
+
+  let link = data.linkUrl;
+  let parsed = null;
+  if (typeof link === "string") {
+    try {
+      parsed = JSON.parse(link);
+    } catch {
+      return payload;
+    }
+  } else if (link && typeof link === "object") {
+    parsed = link;
+  } else {
+    return payload;
+  }
+
+  const next = injectSupportModels(parsed);
+  return {
+    ...payload,
+    data: {
+      ...data,
+      linkUrl: typeof data.linkUrl === "string" ? JSON.stringify(next) : next,
+    },
+  };
+}
