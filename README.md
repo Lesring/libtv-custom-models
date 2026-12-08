@@ -85,8 +85,9 @@ npm start
 ## 工作原理（简要）
 
 1. 本地 shim（默认 `127.0.0.1:18787`）注入 `tool_spec` / `supportModels`，并选择性转发生成请求  
-2. 客户端硬注入：保证模型选择器 `support ∩ schema` 能看到自定义项  
-3. 生成时按 `modelKey` 判断：自定义 → Vivix/FreeAI；其它 → 原样代理 LibTV
+2. 模型目录不只画布那份。画布「全部模型」是远端配置 `182`，内置 Agent 的模型菜单是 `appSupportModels`（`355`）。这两份，以及任何已经带视频模型列表的配置，都会插入自定义项；条目的 `platform` 含 `app`，才能通过 Agent 菜单的平台过滤  
+3. 客户端硬注入：保证模型选择器 `support ∩ schema` 能看到自定义项  
+4. 生成时按 `modelKey` 判断：自定义 → Vivix/FreeAI；其它 → 原样代理 LibTV
 
 健康检查：http://127.0.0.1:18787/health
 

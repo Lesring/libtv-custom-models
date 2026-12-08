@@ -16,7 +16,9 @@ import {
   getCustomModels,
   injectCustomTools,
   injectSupportModelsResponse,
+  payloadHasVideoCatalog,
   resolveCustomProvider,
+  SUPPORT_CATALOG_IDS,
 } from "./custom-models.js";
 import { fetchLibtvJson, proxyToLibtv } from "./proxy.js";
 
@@ -244,7 +246,8 @@ async function handleSupportModels(req, res, id) {
     sendJson(res, 502, { code: 1, msg: `supportModels fetch failed: ${lastErr || "unknown"}` });
     return;
   }
-  if (String(id) === "182") {
+  const catalogId = String(id);
+  if (SUPPORT_CATALOG_IDS.has(catalogId) || payloadHasVideoCatalog(json)) {
     json = injectSupportModelsResponse(json);
     let videoCount = 0;
     try {
@@ -254,7 +257,7 @@ async function handleSupportModels(req, res, id) {
     } catch {
       /* ignore */
     }
-    console.log(`[supportModels] id=182 injected, video=${videoCount}`);
+    console.log(`[supportModels] id=${catalogId} injected, video=${videoCount}`);
   }
   sendJson(res, 200, json);
 }

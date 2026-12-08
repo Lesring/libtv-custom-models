@@ -178,6 +178,31 @@ export function buildSupportVideoEntry(custom, template) {
   };
 }
 
+/** Canvas「全部模型」is 182. The built-in agent menu reads appSupportModels, id 355. */
+export const SUPPORT_CATALOG_IDS = new Set(["182", "355"]);
+
+export function isVideoModelCatalog(supportJson) {
+  const video = supportJson?.video;
+  return Array.isArray(video) && video.some((item) => item && typeof item.modelKey === "string");
+}
+
+export function payloadHasVideoCatalog(payload) {
+  const link = payload?.data?.linkUrl;
+  let parsed = null;
+  if (typeof link === "string") {
+    try {
+      parsed = JSON.parse(link);
+    } catch {
+      return false;
+    }
+  } else if (link && typeof link === "object") {
+    parsed = link;
+  } else {
+    return false;
+  }
+  return isVideoModelCatalog(parsed);
+}
+
 export function injectSupportModels(supportJson) {
   if (!supportJson || typeof supportJson !== "object") return supportJson;
   const video = Array.isArray(supportJson.video) ? [...supportJson.video] : [];
