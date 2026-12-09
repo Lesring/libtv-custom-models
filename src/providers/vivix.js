@@ -148,9 +148,11 @@ export async function createVivixJob(job) {
   }
 
   const jobId =
-    json?.data?.job_id ||
+    json?.data?.results?.[0]?.job_id ||
     json?.data?.jobs?.[0]?.job_id ||
+    json?.data?.job_id ||
     json?.data?.id ||
+    json?.results?.[0]?.job_id ||
     json?.job_id;
   if (!jobId) {
     throw new Error(`Vivix 未返回 job_id: ${JSON.stringify(json)}`);
@@ -160,13 +162,20 @@ export async function createVivixJob(job) {
 
 export async function pollVivixJob(remoteId) {
   const json = await vivixFetch(`/v1/videos/jobs/${encodeURIComponent(remoteId)}`);
-  const data = json?.data || json || {};
+  const data =
+    json?.data?.results?.[0] ||
+    json?.data?.jobs?.[0] ||
+    json?.data ||
+    json?.results?.[0] ||
+    json ||
+    {};
   const status = String(data.status || data.state || "").toLowerCase();
   const videoUrl =
     data.video_url ||
     data.output_url ||
     data.result?.video_url ||
     data.videos?.[0]?.url ||
+    data.outputs?.[0]?.url ||
     null;
 
   if (["succeeded", "success", "completed", "done"].includes(status)) {

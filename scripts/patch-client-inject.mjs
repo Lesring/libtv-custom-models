@@ -79,33 +79,20 @@ function patchCatalogFunctions(text) {
 }
 
 function patchSetInitData(text) {
-  if (text.includes("__cvShimInjectSupport(i)") || text.includes("__cvShimInjectSupport(n)")) {
-    return { text, changed: false };
-  }
   let changed = false;
   let next = text;
 
-  // Client store: i=e.supportModels
-  const supportClient =
-    "if(void 0!==e.supportModels){var i;let n=(i=e.supportModels,i?Object.fromEntries";
-  const supportClientRep =
-    "if(void 0!==e.supportModels){var i;let n=(i=__cvShimInjectSupport(e.supportModels),i?Object.fromEntries";
-  if (next.includes(supportClient)) {
-    next = next.replace(supportClient, supportClientRep);
-    changed = true;
-  }
-
-  // modelSchema branch — inject after assigning i=e.modelSchema
-  const schemaClient = "if(void 0!==e.modelSchema){let i=e.modelSchema,n=i?.default;";
-  const schemaClientRep =
-    "if(void 0!==e.modelSchema){let i=__cvShimInjectSchema(e.modelSchema),n=i?.default;";
-  if (next.includes(schemaClient)) {
-    next = next.replace(schemaClient, schemaClientRep);
-    changed = true;
-  }
-
-  // SSR variants (minified binder names differ)
-  const ssrSupportPatterns = [
+  // Client / SSR setInitData supportModels — LibTV update inserts
+  // `*.supportModelsLoaded=null!==*.supportModels` between `var x;` and `let y=`.
+  const supportPatterns = [
+    [
+      "if(void 0!==e.supportModels){var i;let n=(i=e.supportModels,i?Object.fromEntries",
+      "if(void 0!==e.supportModels){var i;let n=(i=__cvShimInjectSupport(e.supportModels),i?Object.fromEntries",
+    ],
+    [
+      "if(void 0!==e.supportModels){var i;t.supportModelsLoaded=null!==e.supportModels;let n=(i=e.supportModels,i?Object.fromEntries",
+      "if(void 0!==e.supportModels){var i;t.supportModelsLoaded=null!==e.supportModels;let n=(i=__cvShimInjectSupport(e.supportModels),i?Object.fromEntries",
+    ],
     [
       "if(void 0!==a.supportModels){var b;let c=(b=a.supportModels,b?Object.fromEntries",
       "if(void 0!==a.supportModels){var b;let c=(b=__cvShimInjectSupport(a.supportModels),b?Object.fromEntries",
@@ -114,15 +101,24 @@ function patchSetInitData(text) {
       "if(void 0!==a.supportModels){var c;let d=(c=a.supportModels,c?Object.fromEntries",
       "if(void 0!==a.supportModels){var c;let d=(c=__cvShimInjectSupport(a.supportModels),c?Object.fromEntries",
     ],
+    [
+      "if(void 0!==a.supportModels){var c;b.supportModelsLoaded=null!==a.supportModels;let d=(c=a.supportModels,c?Object.fromEntries",
+      "if(void 0!==a.supportModels){var c;b.supportModelsLoaded=null!==a.supportModels;let d=(c=__cvShimInjectSupport(a.supportModels),c?Object.fromEntries",
+    ],
   ];
-  for (const [from, to] of ssrSupportPatterns) {
+  for (const [from, to] of supportPatterns) {
     if (next.includes(from)) {
-      next = next.replace(from, to);
+      next = next.replaceAll(from, to);
       changed = true;
     }
   }
 
-  const ssrSchemaPatterns = [
+  // modelSchema branch
+  const schemaPatterns = [
+    [
+      "if(void 0!==e.modelSchema){let i=e.modelSchema,n=i?.default;",
+      "if(void 0!==e.modelSchema){let i=__cvShimInjectSchema(e.modelSchema),n=i?.default;",
+    ],
     [
       "if(void 0!==a.modelSchema){let b=a.modelSchema,c=b?.default;",
       "if(void 0!==a.modelSchema){let b=__cvShimInjectSchema(a.modelSchema),c=b?.default;",
@@ -132,12 +128,22 @@ function patchSetInitData(text) {
       "if(void 0!==a.modelSchema){let c=__cvShimInjectSchema(a.modelSchema),d=c?.default;",
     ],
   ];
-  for (const [from, to] of ssrSchemaPatterns) {
+  for (const [from, to] of schemaPatterns) {
     if (next.includes(from)) {
-      next = next.replace(from, to);
+      next = next.replaceAll(from, to);
       changed = true;
     }
   }
+
+  // Call sites: remote-config cache can feed supportModels without hitting shim.
+  // Wrap every setInitData({supportModels:X}) once.
+  const callSiteRe =
+    /setInitData\(\{supportModels:(?!__cvShimInjectSupport\()([^}]+)\}\)/g;
+  const callNext = next.replace(callSiteRe, (full, expr) => {
+    changed = true;
+    return `setInitData({supportModels:__cvShimInjectSupport(${expr})})`;
+  });
+  next = callNext;
 
   return { text: next, changed };
 }

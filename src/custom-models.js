@@ -47,13 +47,62 @@ function stringifyMeta(meta) {
   return JSON.stringify(meta);
 }
 
+const PREFERRED_VIDEO_TEMPLATES = [
+  "star-video2.5-flash",
+  "star-video2.5",
+  "wanx3.0",
+  "star-video2",
+  "kling-v4",
+];
+
+function isGenerativeVideoMeta(meta) {
+  if (!meta || typeof meta !== "object") return false;
+  const settings = meta.config?.settings;
+  if (settings && typeof settings === "object") {
+    const keys = Object.keys(settings);
+    if (
+      keys.some((k) =>
+        /^(text2video|image2video|singleImage2video|mixed2video|frames2video)$/u.test(k),
+      )
+    ) {
+      return true;
+    }
+  }
+  const modeItems = meta.properties?.modeType?.items;
+  if (modeItems && typeof modeItems === "object") {
+    return Object.keys(modeItems).some((k) =>
+      /^(image2video|singleImage2video|mixed2video|frames2video|text2video)$/u.test(k),
+    );
+  }
+  return false;
+}
+
 function pickVideoTemplate(tools) {
   if (!Array.isArray(tools)) return null;
-  const videos = tools.filter((t) => String(t.type || "").toLowerCase() === "video");
+  const videos = tools.filter((t) => {
+    if (String(t.type || "").toLowerCase() !== "video") return false;
+    const key = String(t.toolKey || "");
+    if (key.startsWith("custom-")) return false;
+    const meta = parseMeta(t);
+    if (String(meta?.modelKey || "").startsWith("custom-")) return false;
+    return isGenerativeVideoMeta(meta);
+  });
+  if (!videos.length) return null;
+
+  for (const prefer of PREFERRED_VIDEO_TEMPLATES) {
+    const hit = videos.find((t) => {
+      const meta = parseMeta(t);
+      return t.toolKey === prefer || meta?.modelKey === prefer;
+    });
+    if (hit) return hit;
+  }
+
+  // Prefer the richest generative schema, not the smallest (which can be
+  // subtitle-eraser / matting utilities incorrectly typed as "video").
   const ranked = [...videos].sort((a, b) => {
     const am = JSON.stringify(a.metadata || "").length;
     const bm = JSON.stringify(b.metadata || "").length;
-    return am - bm;
+    return bm - am;
   });
   return ranked[0] || null;
 }

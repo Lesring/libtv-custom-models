@@ -93,9 +93,32 @@ async function handleCreateCustom(body) {
   };
   tasks.set(taskId, record);
 
+  const mediaDebug = {
+    imageList: Array.isArray(job.params?.imageList) ? job.params.imageList.length : 0,
+    mixedList: Array.isArray(job.params?.mixedList) ? job.params.mixedList.length : 0,
+    videoList: Array.isArray(job.params?.videoList) ? job.params.videoList.length : 0,
+    audioList: Array.isArray(job.params?.audioList) ? job.params.audioList.length : 0,
+    parsedImages: job.imageUrls.length,
+    parsedVideos: job.videoUrls.length,
+    parsedAudios: job.audioUrls.length,
+    sampleImage: job.imageUrls[0] || null,
+    modeType: job.params?.modeType || null,
+  };
   console.log(
     `[custom-create] ${taskId} model=${job.model} provider=${provider} images=${job.imageUrls.length}`,
+    JSON.stringify(mediaDebug),
   );
+  if (!job.imageUrls.length && (mediaDebug.imageList > 0 || mediaDebug.mixedList > 0)) {
+    try {
+      const rawMedia = {
+        imageList: job.params?.imageList?.[0] ?? null,
+        mixedList: job.params?.mixedList?.[0] ?? null,
+      };
+      console.warn(`[custom-create] media present but no http url parsed: ${JSON.stringify(rawMedia).slice(0, 1200)}`);
+    } catch {
+      /* ignore */
+    }
+  }
 
   (async () => {
     try {

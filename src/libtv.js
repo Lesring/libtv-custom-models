@@ -28,6 +28,7 @@ export function progressItem({
   progressPercent = 0,
   failedReason,
   result,
+  taskResult,
 }) {
   const item = {
     taskId,
@@ -35,7 +36,12 @@ export function progressItem({
     progressPercent: Math.max(0, Math.min(100, Number(progressPercent) || 0)),
   };
   if (failedReason) item.failedReason = failedReason;
-  if (result) item.result = result;
+  // LibTV canvas polls `taskResult` (not `result`) for completed outputs.
+  const payload = taskResult ?? result;
+  if (payload) {
+    item.taskResult = payload;
+    item.result = payload;
+  }
   return item;
 }
 
@@ -45,22 +51,96 @@ export function successResult(videoUrl) {
       {
         videoUrl,
         previewPath: videoUrl,
+        originalPath: videoUrl,
+        storagePath: videoUrl,
+        url: videoUrl,
       },
     ],
   };
 }
 
+function pickMediaUrl(item) {
+  if (typeof item === "string") return item.trim();
+  if (!item || typeof item !== "object") return "";
+  const candidates = [
+    item.url,
+    item.sourceUrl,
+    item.imageUrl,
+    item.videoUrl,
+    item.audioUrl,
+    item.originalUrl,
+    item.originalPath,
+    item.storagePath,
+    item.fileUrl,
+    item.src,
+    item.path,
+    item.previewPath,
+    item.coverUrl,
+    item.thumbnailUrl,
+  ];
+  let fallback = "";
+  for (const c of candidates) {
+    const s = String(c || "").trim();
+    if (!s) continue;
+    if (/^https?:\/\//iu.test(s)) return s;
+    if (!fallback) fallback = s;
+  }
+  // Nested resource wrappers used by some canvas media payloads.
+  if (item.resource && typeof item.resource === "object") {
+    const nested = pickMediaUrl(item.resource);
+    if (nested) return nested;
+  }
+  if (item.file && typeof item.file === "object") {
+    const nested = pickMediaUrl(item.file);
+    if (nested) return nested;
+  }
+  if (Array.isArray(item.items) && item.items[0]) {
+    const nested = pickMediaUrl(item.items[0]);
+    if (nested) return nested;
+  }
+  return fallback;
+}
+
 export function extractUrls(list) {
   if (!Array.isArray(list)) return [];
-  return list
-    .map((item) => {
-      if (typeof item === "string") return item.trim();
-      if (item && typeof item === "object") {
-        return String(item.url || item.videoUrl || item.imageUrl || "").trim();
+  const out = [];
+  for (const item of list) {
+    const url = pickMediaUrl(item);
+    if (/^https?:\/\//iu.test(url)) out.push(url);
+  }
+  return out;
+}
+
+function extractMixedUrls(list, kind) {
+  if (!Array.isArray(list)) return [];
+  const out = [];
+  for (const item of list) {
+    if (!item || typeof item !== "object") {
+      if (kind === "image" && typeof item === "string" && /^https?:\/\//iu.test(item)) {
+        out.push(item.trim());
       }
-      return "";
-    })
-    .filter((url) => /^https?:\/\//iu.test(url));
+      continue;
+    }
+    const type = String(item.type || item.mediaType || item.kind || "").toLowerCase();
+    const url = pickMediaUrl(item);
+    if (!/^https?:\/\//iu.test(url)) continue;
+    if (kind === "image" && (!type || /image|img|frame|photo/u.test(type))) out.push(url);
+    else if (kind === "video" && /video|clip/u.test(type)) out.push(url);
+    else if (kind === "audio" && /audio|sound|voice/u.test(type)) out.push(url);
+    else if (kind === "image" && !type) out.push(url);
+  }
+  return out;
+}
+
+function uniqueUrls(urls) {
+  const seen = new Set();
+  const out = [];
+  for (const u of urls) {
+    if (!u || seen.has(u)) continue;
+    seen.add(u);
+    out.push(u);
+  }
+  return out;
 }
 
 export function pickAspectRatio(params = {}) {
@@ -119,9 +199,31 @@ export function parseProviderHint(prompt = "") {
 export function normalizeCreateBody(body = {}) {
   const params = body.params && typeof body.params === "object" ? body.params : {};
   const hint = parseProviderHint(params.prompt || body.prompt || "");
-  const imageList = extractUrls(params.imageList || params.imageListV2 || params.images);
-  const videoList = extractUrls(params.videoList || params.videoListV2 || params.videos);
-  const audioList = extractUrls(params.audioList || params.audios);
+  // Canvas may put media on params.*, body.*, or only inside mixedList.
+  const mixed = params.mixedList || params.mixed || body.mixedList || body.params?.mixedList || [];
+  const imageList = uniqueUrls([
+    ...extractUrls(
+      params.imageList ||
+        params.imageListV2 ||
+        params.images ||
+        body.imageList ||
+        body.images,
+    ),
+    ...extractMixedUrls(mixed, "image"),
+    ...extractUrls(params.referenceImages || params.refImages || params.frameImages),
+    ...extractUrls(params.firstFrame ? [params.firstFrame] : []),
+    ...extractUrls(params.lastFrame ? [params.lastFrame] : []),
+  ]);
+  const videoList = uniqueUrls([
+    ...extractUrls(
+      params.videoList || params.videoListV2 || params.videos || body.videoList || body.videos,
+    ),
+    ...extractMixedUrls(mixed, "video"),
+  ]);
+  const audioList = uniqueUrls([
+    ...extractUrls(params.audioList || params.audios || body.audioList || body.audios),
+    ...extractMixedUrls(mixed, "audio"),
+  ]);
 
   return {
     requestId: body.requestId || randomUUID(),

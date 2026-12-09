@@ -103,8 +103,9 @@ function runNode(script, args = []) {
 }
 
 function patchAll() {
-  // 模型列表写进客户端时需先 undo 再 patch，才能刷新 models.json
-  runNode(path.join(packageRoot, "scripts", "patch-client-inject.mjs"), ["--undo"]);
+  // Re-patch in place. Avoid blind --undo: after LibTV updates, old
+  // *.pre-client-inject.bak can be from a previous build and would
+  // overwrite the new chunks with stale JS.
   runNode(path.join(packageRoot, "scripts", "patch-libtv.mjs"));
   runNode(path.join(packageRoot, "scripts", "patch-client-inject.mjs"));
 }
