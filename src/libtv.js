@@ -37,12 +37,23 @@ export function progressItem({
   };
   if (failedReason) item.failedReason = failedReason;
   // LibTV canvas polls `taskResult` (not `result`) for completed outputs.
+  // Many client paths do JSON.parse(taskResult), so it must be a string.
   const payload = taskResult ?? result;
   if (payload) {
-    item.taskResult = payload;
-    item.result = payload;
+    const asObject = typeof payload === "string" ? safeJsonParse(payload) || payload : payload;
+    const asString = typeof payload === "string" ? payload : JSON.stringify(payload);
+    item.taskResult = asString;
+    item.result = asObject;
   }
   return item;
+}
+
+function safeJsonParse(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
 }
 
 export function successResult(videoUrl) {
