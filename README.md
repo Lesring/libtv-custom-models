@@ -98,7 +98,8 @@ npm start
 
 1. 本地 shim（默认 `127.0.0.1:18787`）注入 `tool_spec` / `supportModels`，并选择性转发生成请求
 2. 模型目录不只画布那份。画布「全部模型」是远端配置 `182`，内置 Agent 的模型菜单是 `appSupportModels`（`355`）。这两份，以及任何已经带模型列表的配置，都会插入自定义项；条目的 `platform` 含 `app`，才能通过 Agent 菜单的平台过滤
-3. 客户端硬注入：保证模型选择器 `support ∩ schema` 能看到自定义项，生图和生视频分别按 `imageModels` / `videoModels` 注入
+3. 客户端硬注入：保证模型选择器 `support ∩ schema` 能看到自定义项，生图和生视频分别按 `image` / `video` 注入。注入点在策略过滤之后（`schema=c(rawSchema,policy)`、`support=g(support)`），且用标识符正则而不是固定变量名，否则 LibTV 改名后注入会静默失效
+4. 生图条目必须带 `config.settings.text2image`，否则只有图生图、没有文生图入口；`custom-models.js` 会强制补齐
 4. 生成时按 `modelKey` 判断：自定义 → Vivix/FreeAI；其它 → 原样代理 LibTV。开启 `FORCE_CUSTOM_ALL=1` 后，官方 `modelKey` 也会被换成 `FORCE_IMAGE_MODEL` / `FORCE_VIDEO_MODEL`，积分试算直接返回 0
 5. Agent 的模型走 LibTV 自带 BYOK（设置 → 模型 → 自定义提供商），不消耗平台 token；本项目的 `patch-agent.mjs` 默认不执行。内核有一条强校验：`vfs.base_url` 必须与 `llm.base_url` 同源且是 HTTPS 的 `/vfs`，把 `llm` 指向本机 http 会让内核直接启动失败（`vfs.base_url requires the same HTTPS gateway origin and /vfs path`），所以这条路走不通。
 

@@ -355,14 +355,18 @@ async function handleSupportModels(req, res, id) {
   if (SUPPORT_CATALOG_IDS.has(catalogId) || payloadHasVideoCatalog(json)) {
     json = injectSupportModelsResponse(json);
     let videoCount = 0;
+    let imageCount = 0;
     try {
       const link = json?.data?.linkUrl;
       const parsed = typeof link === "string" ? JSON.parse(link) : link;
       videoCount = parsed?.video?.length || 0;
+      imageCount = parsed?.image?.length || 0;
     } catch {
       /* ignore */
     }
-    console.log(`[supportModels] id=${catalogId} injected, video=${videoCount}`);
+    console.log(
+      `[supportModels] id=${catalogId} injected, video=${videoCount} image=${imageCount}`,
+    );
   }
   sendJson(res, 200, json);
 }

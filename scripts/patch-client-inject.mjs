@@ -59,9 +59,148 @@ function restoreFromBackup(file) {
  * Runtime helpers must live on globalThis — Turbopack packs each module in its
  * own function scope, so a sibling "use strict" block cannot see local helpers.
  */
+/**
+ * Runtime helpers must live on globalThis — Turbopack packs each module in its
+ * own function scope, so a sibling "use strict" block cannot see local helpers.
+ */
 function buildInjectRuntime() {
   const modelsJson = JSON.stringify(CUSTOM_MODELS);
-  return `${MARK}(()=>{const g=typeof globalThis!=="undefined"?globalThis:window;g.__cvShimCustoms=function(){return ${modelsJson};};g.__cvShimClone=function(e){try{return JSON.parse(JSON.stringify(e))}catch{return Object.assign({},e)}};g.__cvShimKind=function(m){return m&&m.kind==="image"?"image":"video"};g.__cvShimPickTemplate=function(map){if(!map||"object"!=typeof map)return null;for(const k of["star-video2.5-flash","star-video2.5","wanx3.0","star-video2","seedream","gpt-image","flux"]){if(map[k])return map[k]}for(const v of Object.values(map))if(v&&"object"==typeof v)return v;return null};g.__cvShimSupportEntry=function(m,tpl){return{modelKey:m.id,modelName:m.name,aliasName:m.alias,platform:["web","app","pc"],description:m.description,vip:!1,studio:!0,prefix:[],labels:["自定义"],icon:(tpl&&tpl.icon)||${JSON.stringify(ICON)},estimatedTime:g.__cvShimKind(m)==="image"?"30s":"3min"}};g.__cvShimSchemaEntry=function(m,tpl){const image=g.__cvShimKind(m)==="image";const fallback=image?{modelKey:m.id,config:{generateTypes:["text2image","image2image"]},properties:{prompt:{type:"string"},modeType:{type:"string",enum:["text2image","image2image"]},settings:{type:"object",properties:{aspectRatio:{type:"string",enum:["1:1","16:9","9:16","4:3","3:4"],default:"1:1"},resolution:{type:"string",enum:["1K","2K","4K"],default:"2K"}}}}}:{modelKey:m.id,config:{generateTypes:["text2video","image2video","mixed2video"]},properties:{prompt:{type:"string"},modeType:{type:"string",enum:["text2video","image2video","mixed2video"]},duration:{type:"number",default:8},settings:{type:"object",properties:{aspectRatio:{type:"string",enum:["16:9","9:16","1:1"],default:"16:9"},resolution:{type:"string",enum:["720p","1080p"],default:"720p"}}}}};const s=g.__cvShimClone(tpl||fallback);s.modelKey=m.id;s.modelName=m.name;if(s.config&&"object"==typeof s.config){s.config=Object.assign({},s.config);const extra=image?["text2image","image2image"]:["text2video","image2video","mixed2video"];const gt=s.config.generateTypes;s.config.generateTypes=Array.isArray(gt)?Array.from(new Set(gt.concat(extra))):extra}return s};g.__cvShimFillList=function(list,kind){const arr=Array.isArray(list)?list.slice():[];const have=new Set(arr.map(v=>v&&v.modelKey).filter(Boolean));const tpl=arr.find(v=>v&&v.icon)||arr[0]||null;const extras=[];for(const m of g.__cvShimCustoms()){if(g.__cvShimKind(m)!==kind||have.has(m.id))continue;extras.push(g.__cvShimSupportEntry(m,tpl))}return extras.length?extras.concat(arr):list};g.__cvShimInjectSupport=function(support){if(!support||"object"!=typeof support)return support;const video=g.__cvShimFillList(support.video,"video");const image=g.__cvShimFillList(support.image,"image");if(video===support.video&&image===support.image)return support;return Object.assign({},support,{video:video,image:image})};g.__cvShimFillMap=function(map,kind){const next=map&&"object"==typeof map?Object.assign({},map):{};const tpl=g.__cvShimPickTemplate(next);let changed=!1;for(const m of g.__cvShimCustoms()){if(g.__cvShimKind(m)!==kind||next[m.id])continue;next[m.id]=g.__cvShimSchemaEntry(m,tpl);changed=!0}return changed?next:map};g.__cvShimInjectSchema=function(schema){if(!schema||"object"!=typeof schema)return schema;const videoModels=g.__cvShimFillMap(schema.videoModels,"video");const imageModels=g.__cvShimFillMap(schema.imageModels,"image");if(videoModels===schema.videoModels&&imageModels===schema.imageModels)return schema;return Object.assign({},schema,{videoModels:videoModels||{},imageModels:imageModels||{}})};g.__cvShimDetectKind=function(schema){const blob=JSON.stringify(schema||{}).slice(0,8000);const image=/text2image|image2image/.test(blob);const video=/2video/.test(blob);if(image&&!video)return"image";return"video"};g.__cvShimInjectCatalog=function(available,backendSupport,backendSchema,resolveExecutionSource,freezeItem){const kind=g.__cvShimDetectKind(backendSchema);const customs=g.__cvShimCustoms().filter(m=>g.__cvShimKind(m)===kind);const schemaObj=backendSchema&&"object"==typeof backendSchema?Object.assign({},backendSchema):{};const tpl=g.__cvShimPickTemplate(schemaObj);for(const m of customs){if(!schemaObj[m.id])schemaObj[m.id]=g.__cvShimSchemaEntry(m,tpl)}const schemaMap=Object.freeze(Object.fromEntries(Object.entries(schemaObj).map(([k,v])=>[k,freezeItem(v)])));const resolve=k=>schemaMap?.[k]??null;const supportIn=Array.isArray(backendSupport)?backendSupport.slice():[];const have=new Set(supportIn.map(v=>v&&v.modelKey).filter(Boolean));const stpl=supportIn.find(v=>v&&v.icon)||supportIn[0]||null;for(const m of customs){if(!have.has(m.id))supportIn.unshift(g.__cvShimSupportEntry(m,stpl))}const out=new Map;for(const item of supportIn){if(!item||"object"!=typeof item)continue;const key=typeof item.modelKey==="string"&&item.modelKey?item.modelKey:null;if(!key)continue;const sch=resolve(key);if(null==sch)continue;out.set(key,freezeItem(Object.assign({},item,{modelKey:key,executionSource:resolveExecutionSource(sch)})))}let nextAvailable=available;if(available instanceof Set){nextAvailable=new Set(available);for(const m of customs)nextAvailable.add(m.id)}else if(Array.isArray(available)){nextAvailable=available.slice();for(const m of customs){if(!nextAvailable.includes(m.id))nextAvailable.push(m.id)}}return Object.freeze({available:nextAvailable,resolve,schemaMap,supportList:Object.freeze([...out.values()])})};})();`;
+  const iconJson = JSON.stringify(ICON);
+  return `${MARK}(()=>{
+const g=typeof globalThis!=="undefined"?globalThis:window;
+g.__cvShimCustoms=function(){return ${modelsJson};};
+g.__cvShimClone=function(e){try{return JSON.parse(JSON.stringify(e))}catch(x){return Object.assign({},e)}};
+g.__cvShimKind=function(m){return m&&m.kind==="image"?"image":"video"};
+g.__cvShimRatio=function(){return{component:"singleButton",default:"16:9",displayNameI18nKey:"schema:ratio",enum:["16:9","9:16","1:1","4:3","3:4"].map(function(v){return{displayName:v,value:v}})}};
+g.__cvShimResolution=function(kind){var vals=kind==="image"?["1K","2K","4K"]:["480p","720p","1080p"];return{component:"singleButton",default:vals[0],displayNameI18nKey:"schema:clarity",enum:vals.map(function(v){return{displayName:v.toUpperCase(),value:v}})}};
+g.__cvShimSupportEntry=function(m,tpl){return{modelKey:m.id,modelName:m.name,aliasName:m.alias,platform:["web","app","pc"],description:m.description,vip:false,studio:true,prefix:[],labels:["自定义"],icon:(tpl&&tpl.icon)||${iconJson},estimatedTime:g.__cvShimKind(m)==="image"?"30s":"3min"}};
+g.__cvShimSchemaEntry=function(m,tpl){
+  var kind=g.__cvShimKind(m);
+  var usable=!!(tpl&&typeof tpl==="object"&&(tpl.properties||tpl.config));
+  var s=usable?g.__cvShimClone(tpl):{};
+  ["icon","vip","labels","platform","aliasName","estimatedTime","description","prefix","studio","disable","disabled"].forEach(function(k){delete s[k]});
+  s.modelKey=m.id;
+  s.modelName=m.name;
+  var props=s.properties&&typeof s.properties==="object"?Object.assign({},s.properties):{};
+  if(!props.prompt||typeof props.prompt!=="object")props.prompt={maxLength:4000};
+  if(!props.ratio)props.ratio=g.__cvShimRatio();
+  if(!props.resolution)props.resolution=g.__cvShimResolution(kind);
+  if(kind==="video"&&!props.duration)props.duration={component:"slider",default:8,min:4,max:15,step:1,displayNameI18nKey:"schema:videoDuration"};
+  if(kind==="video"){
+    var items=props.modeType&&typeof props.modeType==="object"&&props.modeType.items&&typeof props.modeType.items==="object"?Object.assign({},props.modeType.items):{};
+    if(!items.text2video)items.text2video=[0,0];
+    props.modeType=Object.assign({},props.modeType||{},{items:items});
+  }
+  s.properties=props;
+  var avail=Object.keys(props);
+  var common=["prompt","ratio","resolution"].filter(function(k){return avail.indexOf(k)>=0});
+  if(kind==="video"&&avail.indexOf("duration")>=0)common.push("duration");
+  var cfg=s.config&&typeof s.config==="object"?Object.assign({},s.config):{};
+  var prior=cfg.settings&&typeof cfg.settings==="object"&&!Array.isArray(cfg.settings)?cfg.settings:{};
+  var modeKey=kind==="image"?"text2image":"text2video";
+  var otherKey=kind==="image"?"image2image":"image2video";
+  var carried=[].concat(prior[modeKey]||[],prior[otherKey]||[]).filter(function(k){return avail.indexOf(k)>=0});
+  var merged=[];
+  common.concat(carried).forEach(function(k){if(merged.indexOf(k)<0)merged.push(k)});
+  var settings=Object.assign({},prior);
+  settings[modeKey]=merged;
+  settings[otherKey]=merged;
+  cfg.settings=settings;
+  s.config=cfg;
+  return s;
+};
+g.__cvShimFillList=function(list,kind){
+  var arr=Array.isArray(list)?list:[];
+  var have={};
+  arr.forEach(function(v){if(v&&v.modelKey)have[v.modelKey]=1});
+  var tpl=null;
+  for(var i=0;i<arr.length;i++){if(arr[i]&&arr[i].icon){tpl=arr[i];break}}
+  if(!tpl)tpl=arr[0]||null;
+  var extras=[];
+  g.__cvShimCustoms().forEach(function(m){if(g.__cvShimKind(m)!==kind||have[m.id])return;extras.push(g.__cvShimSupportEntry(m,tpl))});
+  return extras.length?extras.concat(arr):list;
+};
+g.__cvShimFillMap=function(map,kind){
+  if(!map||typeof map!=="object")return map;
+  var next=Object.assign({},map);
+  var tpl=null;
+  for(var k in next){var v=next[k];if(v&&typeof v==="object"&&(v.properties||v.config)){tpl=v;break}}
+  var changed=false;
+  g.__cvShimCustoms().forEach(function(m){if(g.__cvShimKind(m)!==kind||next[m.id])return;next[m.id]=g.__cvShimSchemaEntry(m,tpl);changed=true});
+  return changed?next:map;
+};
+g.__cvShimInjectSupport=function(s){
+  if(!s||typeof s!=="object")return s;
+  var out=s;
+  var changed=false;
+  [["video","video"],["image","image"],["enhanceImage","image"],["scriptImage","image"]].forEach(function(pair){
+    var key=pair[0];
+    if(!Array.isArray(s[key]))return;
+    var next=g.__cvShimFillList(s[key],pair[1]);
+    if(next===s[key])return;
+    if(!changed){out=Object.assign({},s);changed=true}
+    out[key]=next;
+  });
+  return changed?out:s;
+};
+g.__cvShimInjectSchema=function(s){
+  if(!s||typeof s!=="object")return s;
+  var out=s;
+  var changed=false;
+  [["videoModels","video"],["imageModels","image"],["video","video"],["image","image"],["scriptImage","image"],["enhanceImage","image"]].forEach(function(pair){
+    var key=pair[0];
+    var map=s[key];
+    if(!map||typeof map!=="object"||Array.isArray(map))return;
+    var next=g.__cvShimFillMap(map,pair[1]);
+    if(next===map)return;
+    if(!changed){out=Object.assign({},s);changed=true}
+    out[key]=next;
+  });
+  return changed?out:s;
+};
+g.__cvShimDetectKind=function(schema){
+  var blob=JSON.stringify(schema||{}).slice(0,8000);
+  var image=/text2image|image2image/.test(blob);
+  var video=/2video/.test(blob);
+  if(image&&!video)return"image";
+  return"video";
+};
+g.__cvShimInjectCatalog=function(available,backendSupport,backendSchema,resolveExecutionSource,freezeItem){
+  var kind=g.__cvShimDetectKind(backendSchema);
+  var customs=g.__cvShimCustoms().filter(function(m){return g.__cvShimKind(m)===kind});
+  var schemaObj=backendSchema&&typeof backendSchema==="object"?Object.assign({},backendSchema):{};
+  var tpl=null;
+  for(var k in schemaObj){var v=schemaObj[k];if(v&&typeof v==="object"&&(v.properties||v.config)){tpl=v;break}}
+  customs.forEach(function(m){if(!schemaObj[m.id])schemaObj[m.id]=g.__cvShimSchemaEntry(m,tpl)});
+  var schemaMap=Object.freeze(Object.fromEntries(Object.entries(schemaObj).map(function(entry){return[entry[0],freezeItem(entry[1])]})));
+  var resolve=function(key){return schemaMap[key]!==undefined?schemaMap[key]:null};
+  var supportIn=Array.isArray(backendSupport)?backendSupport.slice():[];
+  var have={};
+  supportIn.forEach(function(v){if(v&&v.modelKey)have[v.modelKey]=1});
+  var stpl=null;
+  for(var i=0;i<supportIn.length;i++){if(supportIn[i]&&supportIn[i].icon){stpl=supportIn[i];break}}
+  if(!stpl)stpl=supportIn[0]||null;
+  customs.forEach(function(m){if(!have[m.id])supportIn.unshift(g.__cvShimSupportEntry(m,stpl))});
+  var out=new Map;
+  supportIn.forEach(function(item){
+    if(!item||typeof item!=="object")return;
+    var key=typeof item.modelKey==="string"&&item.modelKey?item.modelKey:null;
+    if(!key)return;
+    var sch=resolve(key);
+    if(sch===null)return;
+    out.set(key,freezeItem(Object.assign({},item,{modelKey:key,executionSource:resolveExecutionSource(sch)})));
+  });
+  var nextAvailable=available;
+  if(available instanceof Set){
+    nextAvailable=new Set(available);
+    customs.forEach(function(m){nextAvailable.add(m.id)});
+  }else if(Array.isArray(available)){
+    nextAvailable=available.slice();
+    customs.forEach(function(m){if(nextAvailable.indexOf(m.id)<0)nextAvailable.push(m.id)});
+  }
+  return Object.freeze({available:nextAvailable,resolve:resolve,schemaMap:schemaMap,supportList:Object.freeze(Array.from(out.values()))});
+};
+})();`;
 }
 
 function replaceRuntime(text) {
@@ -91,58 +230,47 @@ function patchSetInitData(text) {
   let changed = false;
   let next = text;
 
-  // Client / SSR setInitData supportModels — LibTV update inserts
-  // `*.supportModelsLoaded=null!==*.supportModels` between `var x;` and `let y=`.
-  const supportPatterns = [
-    [
-      "if(void 0!==e.supportModels){var i;let n=(i=e.supportModels,i?Object.fromEntries",
-      "if(void 0!==e.supportModels){var i;let n=(i=__cvShimInjectSupport(e.supportModels),i?Object.fromEntries",
-    ],
-    [
-      "if(void 0!==e.supportModels){var i;t.supportModelsLoaded=null!==e.supportModels;let n=(i=e.supportModels,i?Object.fromEntries",
-      "if(void 0!==e.supportModels){var i;t.supportModelsLoaded=null!==e.supportModels;let n=(i=__cvShimInjectSupport(e.supportModels),i?Object.fromEntries",
-    ],
-    [
-      "if(void 0!==a.supportModels){var b;let c=(b=a.supportModels,b?Object.fromEntries",
-      "if(void 0!==a.supportModels){var b;let c=(b=__cvShimInjectSupport(a.supportModels),b?Object.fromEntries",
-    ],
-    [
-      "if(void 0!==a.supportModels){var c;let d=(c=a.supportModels,c?Object.fromEntries",
-      "if(void 0!==a.supportModels){var c;let d=(c=__cvShimInjectSupport(a.supportModels),c?Object.fromEntries",
-    ],
-    [
-      "if(void 0!==a.supportModels){var c;b.supportModelsLoaded=null!==a.supportModels;let d=(c=a.supportModels,c?Object.fromEntries",
-      "if(void 0!==a.supportModels){var c;b.supportModelsLoaded=null!==a.supportModels;let d=(c=__cvShimInjectSupport(a.supportModels),c?Object.fromEntries",
-    ],
-  ];
-  for (const [from, to] of supportPatterns) {
-    if (next.includes(from)) {
-      next = next.replaceAll(from, to);
-      changed = true;
-    }
-  }
+  // Client / SSR setInitData supportModels. LibTV renames locals between builds
+  // (var=i let=n, var=i let=r, ...), so match identifiers instead of literals.
+  const supportRe =
+    /if\(void 0!==(\w+)\.supportModels\)\{var (\w+);(\w+)\.supportModelsLoaded=null!==\1\.supportModels;let (\w+)=\(\2=\1\.supportModels,/g;
+  const supportNext = next.replace(supportRe, (full, src, tmp, target, local) => {
+    changed = true;
+    return `if(void 0!==${src}.supportModels){var ${tmp};${target}.supportModelsLoaded=null!==${src}.supportModels;let ${local}=(${tmp}=__cvShimInjectSupport(${src}.supportModels),`;
+  });
+  next = supportNext;
+
+  // Older/shorter shape without the supportModelsLoaded assignment.
+  const shortSupportRe =
+    /if\(void 0!==(\w+)\.supportModels\)\{var (\w+);let (\w+)=\(\2=\1\.supportModels,/g;
+  next = next.replace(shortSupportRe, (full, src, tmp, local) => {
+    changed = true;
+    return `if(void 0!==${src}.supportModels){var ${tmp};let ${local}=(${tmp}=__cvShimInjectSupport(${src}.supportModels),`;
+  });
 
   // modelSchema branch
-  const schemaPatterns = [
-    [
-      "if(void 0!==e.modelSchema){let i=e.modelSchema,n=i?.default;",
-      "if(void 0!==e.modelSchema){let i=__cvShimInjectSchema(e.modelSchema),n=i?.default;",
-    ],
-    [
-      "if(void 0!==a.modelSchema){let b=a.modelSchema,c=b?.default;",
-      "if(void 0!==a.modelSchema){let b=__cvShimInjectSchema(a.modelSchema),c=b?.default;",
-    ],
-    [
-      "if(void 0!==a.modelSchema){let c=a.modelSchema,d=c?.default;",
-      "if(void 0!==a.modelSchema){let c=__cvShimInjectSchema(a.modelSchema),d=c?.default;",
-    ],
-  ];
-  for (const [from, to] of schemaPatterns) {
-    if (next.includes(from)) {
-      next = next.replaceAll(from, to);
-      changed = true;
-    }
-  }
+  const schemaRe =
+    /if\(void 0!==(\w+)\.modelSchema\)\{let (\w+)=(\w+)\.modelSchema,(\w+)=\2\?\.default;/g;
+  next = next.replace(schemaRe, (full, src, local, from, def) => {
+    changed = true;
+    return `if(void 0!==${src}.modelSchema){let ${local}=__cvShimInjectSchema(${from}.modelSchema),${def}=${local}?.default;`;
+  });
+
+  // The global store derives `schema`/`support` through a policy filter and a
+  // post-processing step, so payload-level wrapping is not enough: wrap the
+  // derived values instead. This survives identifier renames.
+  const derivedSchemaRe = /(\w+)\.schema=c\(\1\.rawSchema,([\w.]+)\)/g;
+  next = next.replace(derivedSchemaRe, (full, target, policy) => {
+    if (full.includes("__cvShimInjectSchema(")) return full;
+    changed = true;
+    return `${target}.schema=__cvShimInjectSchema(c(${target}.rawSchema,${policy}))`;
+  });
+
+  const derivedSupportRe = /(\w+)\.support=g\(\1\.support\)/g;
+  next = next.replace(derivedSupportRe, (full, target) => {
+    changed = true;
+    return `${target}.support=__cvShimInjectSupport(g(${target}.support))`;
+  });
 
   // Call sites: remote-config cache can feed supportModels without hitting shim.
   // Wrap every setInitData({supportModels:X}) once.

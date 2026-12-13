@@ -72,12 +72,16 @@ const PREFERRED_VIDEO_TEMPLATES = [
   "kling-v4",
 ];
 
+// Ordered by how well the schema matches what the image editor expects:
+// config.settings must contain a text2image group and properties must carry
+// prompt/ratio/resolution.
 const PREFERRED_IMAGE_TEMPLATES = [
-  "seedream",
-  "gpt-image",
-  "nano-banana",
-  "flux",
+  "nebula-3",
+  "lib-prism",
+  "nebula",
   "qwen-image",
+  "flux",
+  "seedream",
 ];
 
 function isGenerativeVideoMeta(meta) {
@@ -133,14 +137,27 @@ function pickVideoTemplate(tools) {
   return pickTypedTemplate(tools, "video", PREFERRED_VIDEO_TEMPLATES, isGenerativeVideoMeta);
 }
 
+/**
+ * A usable image template must expose a text2image settings group; otherwise the
+ * generated custom entry cannot do text-to-image at all (the editor only renders
+ * the setting groups listed in config.settings).
+ */
 function isGenerativeImageMeta(meta) {
   if (!meta || typeof meta !== "object") return false;
-  const blob = JSON.stringify(meta.config || meta.properties || meta);
-  return /text2image|image2image|img2img/u.test(blob);
+  const settings = meta.config?.settings;
+  const keys = Array.isArray(settings) ? settings : settings && typeof settings === "object" ? Object.keys(settings) : [];
+  return keys.includes("text2image");
 }
 
 function pickImageTemplate(tools) {
-  return pickTypedTemplate(tools, "image", PREFERRED_IMAGE_TEMPLATES, isGenerativeImageMeta);
+  const strict = pickTypedTemplate(tools, "image", PREFERRED_IMAGE_TEMPLATES, isGenerativeImageMeta);
+  if (strict) return strict;
+  return pickTypedTemplate(
+    tools,
+    "image",
+    PREFERRED_IMAGE_TEMPLATES,
+    (meta) => Boolean(meta && typeof meta === "object" && meta.properties && meta.config),
+  );
 }
 
 function applyDisplayName(meta, displayName) {
@@ -206,6 +223,87 @@ function fallbackMeta(custom) {
   };
 }
 
+function ratioProp() {
+  return {
+    component: "singleButton",
+    default: "16:9",
+    displayNameI18nKey: "schema:ratio",
+    enum: ["16:9", "9:16", "1:1", "4:3", "3:4"].map((v) => ({ displayName: v, value: v })),
+  };
+}
+
+function resolutionProp(kind) {
+  const values = kind === "image" ? ["1K", "2K", "4K"] : ["480p", "720p", "1080p"];
+  return {
+    component: "singleButton",
+    default: values[0],
+    displayNameI18nKey: "schema:clarity",
+    enum: values.map((v) => ({ displayName: v.toUpperCase(), value: v })),
+  };
+}
+
+/**
+ * The editor renders only the setting groups listed in `config.settings`, and
+ * derives text-to-image / text-to-video from that group. Official templates are
+ * inconsistent (some list settings as an array, some only cover image2image /
+ * image2video), so normalise the custom entry to always support the text mode.
+ */
+function normalizeGenerativeMeta(meta, kind) {
+  const next = { ...meta };
+  const properties = next.properties && typeof next.properties === "object" ? { ...next.properties } : {};
+
+  if (!properties.prompt || typeof properties.prompt !== "object") {
+    properties.prompt = { maxLength: 4000 };
+  }
+  if (!properties.ratio) properties.ratio = ratioProp();
+  if (!properties.resolution) properties.resolution = resolutionProp(kind);
+  if (kind === "video" && !properties.duration) {
+    properties.duration = {
+      component: "slider",
+      default: 8,
+      min: 4,
+      max: 15,
+      step: 1,
+      displayNameI18nKey: "schema:videoDuration",
+    };
+  }
+
+  const available = Object.keys(properties);
+  const settingsKeys = ["prompt", "ratio", "resolution"].filter((k) => available.includes(k));
+  if (kind === "video" && available.includes("duration")) settingsKeys.push("duration");
+
+  const existing = next.config && typeof next.config === "object" ? { ...next.config } : {};
+  const modeKey = kind === "image" ? "text2image" : "text2video";
+  const otherKey = kind === "image" ? "image2image" : "image2video";
+  const priorSettings =
+    existing.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings)
+      ? existing.settings
+      : {};
+  const carried = [...(priorSettings[modeKey] || []), ...(priorSettings[otherKey] || [])].filter((k) =>
+    available.includes(k),
+  );
+
+  existing.settings = {
+    ...priorSettings,
+    [modeKey]: [...new Set([...settingsKeys, ...carried])],
+    [otherKey]: [...new Set([...settingsKeys, ...carried])],
+  };
+  next.config = existing;
+  next.properties = properties;
+
+  // generateTypes is an unrelated checkpoint descriptor on some templates.
+  if (next.generateTypes && typeof next.generateTypes !== "object") delete next.generateTypes;
+
+  if (kind === "video" && properties.modeType && typeof properties.modeType === "object") {
+    const items = properties.modeType.items && typeof properties.modeType.items === "object" ? { ...properties.modeType.items } : {};
+    if (!items.text2video) items.text2video = [0, 0];
+    properties.modeType = { ...properties.modeType, items };
+    next.properties = properties;
+  }
+
+  return next;
+}
+
 export function buildCustomTool(templateTool, custom) {
   const baseMeta = parseMeta(templateTool) || fallbackMeta(custom);
 
@@ -221,6 +319,7 @@ export function buildCustomTool(templateTool, custom) {
     meta.config = { ...meta.config };
     delete meta.config.memberOnly;
   }
+  meta = normalizeGenerativeMeta(meta, custom.kind === "image" ? "image" : "video");
 
   const tool = {
     ...(templateTool && typeof templateTool === "object" ? templateTool : {}),

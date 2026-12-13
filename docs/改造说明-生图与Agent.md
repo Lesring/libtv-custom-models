@@ -27,11 +27,45 @@ Agent 的对话在 App 里已经支持 BYOK（设置 → 模型 → 自定义提
 
 `custom-models.js` 用 `modelsOfKind(kind)` 分开注入，`tool_spec` 里生图工具取 image 模板，视频工具取 video 模板。
 
+### 模板选择（曾导致「用不了」）
+
+`config.settings` 决定编辑器渲染哪些设置组，也决定这个条目能否文生图。官方模板并不统一：
+
+| 模板 | `config.settings` | 结果 |
+|------|-------------------|------|
+| `nebula-3` / `lib-prism` | `{text2image:[...], image2image:[...]}` | 可文生图 |
+| `doubao-seedream-5-5` | `["quality","ratio","background"]`（数组） | 无 text2image |
+
+早期版本挑模板只看「metadata 最长」，结果选中了数组型模板，自定义生图条目只有 `image2image`，没有文生图入口。现在：
+
+- `pickImageTemplate` 只接受 `config.settings` 里含 `text2image` 的模板
+- `normalizeGenerativeMeta` 无条件补齐 `config.settings.text2image` / `image2image`，并补 `prompt` / `ratio` / `resolution` 属性
+
 ### 注入点
 
 - `tool_spec`：`injectCustomTools` 按 `kind` 选模板，`tool.type` 写 `image` / `video`
 - 远端配置 `182` / `355`：`injectSupportModels` 同时处理 `video` 和 `image` 两个数组
-- 客户端硬注入：`patch-client-inject.mjs` 的运行时按 `kind` 注入到 `imageModels` / `videoModels`，并用 `__cvShimDetectKind` 判断当前目录是哪一类
+- 客户端硬注入：`patch-client-inject.mjs`
+
+### 客户端注入的正确姿势
+
+LibTV 的全局 store 是：
+
+```js
+rawSchema = {text, image, video, audio}
+schema = c(rawSchema, restrictedExperiencePolicy)   // 策略过滤
+support = p(rawSupport, restrictedExperiencePolicy) // 策略过滤
+support = g(support)                                // 后处理
+```
+
+只 wrap 入参不够：策略过滤会把不认识的 `modelKey` 丢掉。正确做法是**在过滤之后再注入**：
+
+```js
+target.schema  = __cvShimInjectSchema(c(target.rawSchema, policy))
+target.support = __cvShimInjectSupport(g(target.support))
+```
+
+另外这些 patch 不能用写死的变量名。1.0.10 的实际代码是 `var i;...let r=(i=e.supportModels,...`，而旧脚本匹配的是 `let n=`，于是 `0d67pl1lpnghk.js` 这个真正生效的块完全没被改过——模型列表里自然不会出现自定义项。现在一律用标识符捕获的正则。
 
 ### 请求
 
