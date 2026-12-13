@@ -69,12 +69,26 @@ function buildInjectRuntime() {
   return `${MARK}(()=>{
 const g=typeof globalThis!=="undefined"?globalThis:window;
 g.__cvShimCustoms=function(){return ${modelsJson};};
-g.__cvShimLog=function(tag,data){try{var k="__cvShimLogged_"+tag;if(g[k])return;g[k]=1;console.log("[cvShim] "+tag+" "+JSON.stringify(data))}catch(e){}};
+g.__cvShimLog=function(tag,data){try{var k="__cvShimN_"+tag;var n=g[k]||0;if(n>=8)return;g[k]=n+1;console.log("[cvShim] "+tag+" #"+(n+1)+" "+JSON.stringify(data))}catch(e){}};
 g.__cvShimClone=function(e){try{return JSON.parse(JSON.stringify(e))}catch(x){return Object.assign({},e)}};
 g.__cvShimKind=function(m){return m&&m.kind==="image"?"image":"video"};
 g.__cvShimRatio=function(){return{component:"singleButton",default:"16:9",displayNameI18nKey:"schema:ratio",enum:["16:9","9:16","1:1","4:3","3:4"].map(function(v){return{displayName:v,value:v}})}};
 g.__cvShimResolution=function(kind){var vals=kind==="image"?["1K","2K","4K"]:["480p","720p","1080p"];return{component:"singleButton",default:vals[0],displayNameI18nKey:"schema:clarity",enum:vals.map(function(v){return{displayName:v.toUpperCase(),value:v}})}};
-g.__cvShimSupportEntry=function(m,tpl){return{modelKey:m.id,modelName:m.name,aliasName:m.alias,platform:["web","app","pc"],description:m.description,vip:false,studio:true,prefix:[],labels:["自定义"],icon:(tpl&&tpl.icon)||${iconJson},estimatedTime:g.__cvShimKind(m)==="image"?"30s":"3min"}};
+g.__cvShimSupportEntry=function(m,tpl){
+  var base=tpl&&typeof tpl==="object"?g.__cvShimClone(tpl):{};
+  base.modelKey=m.id;
+  base.modelName=m.name;
+  base.description=m.description||base.description||"";
+  if(!base.icon)base.icon=${iconJson};
+  if(!Array.isArray(base.prefix))base.prefix=[];
+  base.vip=false;
+  if(!base.estimatedTime)base.estimatedTime=g.__cvShimKind(m)==="image"?"30s":"3min";
+  delete base.memberOnly;
+  delete base.vipOnly;
+  delete base.disable;
+  delete base.disabled;
+  return base;
+};
 g.__cvShimSchemaEntry=function(m,tpl){
   var kind=g.__cvShimKind(m);
   var usable=!!(tpl&&typeof tpl==="object"&&(tpl.properties||tpl.config));
@@ -128,7 +142,9 @@ g.__cvShimFillList=function(list,kind){
   return extras.length?extras.concat(arr):list;
 };
 g.__cvShimFillMap=function(map,kind){
-  if(!map||typeof map!=="object")return map;
+  // Only ever append to a real map. Creating one from null could wipe the
+  // official entries if the schema has not hydrated yet.
+  if(!map||typeof map!=="object"||Array.isArray(map))return map;
   var next=Object.assign({},map);
   var tpl=null;
   for(var k in next){var v=next[k];if(v&&typeof v==="object"&&(v.properties||v.config)){tpl=v;break}}
@@ -155,8 +171,7 @@ g.__cvShimInjectSupport=function(s){
       probe[k]={count:out[k].length,custom:out[k].filter(function(x){return x&&String(x.modelKey||"").indexOf("custom-")===0}).map(function(x){return x.modelKey})};
     });
     g.__cvShimLog("support",probe);
-  }catch(e){}
-  return changed?out:s;
+  }catch(e){}  return changed?out:s;
 };
 g.__cvShimInjectSchema=function(s){
   if(!s||typeof s!=="object")return s;
