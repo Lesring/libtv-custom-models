@@ -43,6 +43,7 @@ function printHelp() {
 
 参数：
   --id            模型 ID，建议 custom-xxx
+  --kind          image | video，默认 video
   --provider      vivix | freeai
   --name          列表显示名
   --alias         底部栏短名
@@ -59,7 +60,7 @@ function listModels() {
     return;
   }
   for (const m of models) {
-    console.log(`- ${m.id}  [${m.provider}]  ${m.displayName || m.name}`);
+    console.log(`- ${m.id}  [${m.kind || "video"}/${m.provider}]  ${m.displayName || m.name}`);
   }
 }
 
@@ -72,7 +73,9 @@ async function ask(rl, label, fallback = "") {
 async function interactive() {
   const rl = readline.createInterface({ input, output });
   try {
-    console.log("=== 新增 LibTV 自定义视频模型 ===\n");
+    console.log("=== 新增 LibTV 自定义模型 ===\n");
+    const kind = (await ask(rl, "类型 (image / video)", "video")).toLowerCase();
+    if (!["image", "video"].includes(kind)) throw new Error("类型仅支持 image 或 video");
     const provider = (
       await ask(rl, "Provider (vivix / freeai)", "freeai")
     ).toLowerCase();
@@ -93,19 +96,21 @@ async function interactive() {
       "上游模型名（可选）",
       provider === "vivix" ? "vivix-w1.2" : "seedance-2-0-manju-special",
     );
-    return { id, provider, displayName, alias, description, upstreamModel };
+    return { id, kind, provider, displayName, alias, description, upstreamModel };
   } finally {
     rl.close();
   }
 }
 
 function fromArgs(args) {
+  const kind = String(args.kind || "video").toLowerCase();
   const provider = String(args.provider || "freeai").toLowerCase();
   const displayName = args.name || args.displayName || "我的自定义模型";
   const alias = args.alias || (provider === "vivix" ? "Vivix" : "Custom");
-  const id = args.id || `custom-${provider}-${slugify(alias) || "model"}`;
+  const id = args.id || `custom-${kind}-${provider}-${slugify(alias) || "model"}`;
   return {
     id,
+    kind,
     provider,
     displayName,
     alias,
@@ -117,12 +122,17 @@ function fromArgs(args) {
 function upsertModel(model) {
   const id = String(model.id || "").trim();
   const provider = String(model.provider || "").trim().toLowerCase();
+  const kind = String(model.kind || "video").trim().toLowerCase() === "image" ? "image" : "video";
   if (!id) throw new Error("缺少 id");
   if (!["vivix", "freeai"].includes(provider)) {
     throw new Error("provider 仅支持 vivix 或 freeai");
   }
+  if (kind === "image" && provider !== "freeai") {
+    throw new Error("生图模型目前只支持 freeai");
+  }
   const entry = {
     id,
+    kind,
     provider,
     displayName: String(model.displayName || id).trim(),
     alias: String(model.alias || provider).trim(),

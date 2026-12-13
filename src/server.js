@@ -8,6 +8,7 @@ import {
   okCreate,
   okProgress,
   progressItem,
+  successImageResult,
   successResult,
 } from "./libtv.js";
 import { createVivixJob, pollVivixJob } from "./providers/vivix.js";
@@ -17,6 +18,7 @@ import {
   injectCustomTools,
   injectSupportModelsResponse,
   payloadHasVideoCatalog,
+  resolveCustomModel,
   resolveCustomProvider,
   SUPPORT_CATALOG_IDS,
 } from "./custom-models.js";
@@ -67,18 +69,33 @@ function chooseProvider(job) {
   return null;
 }
 
+function forcedCustomFor({ model, kind }) {
+  if (!env.forceAll.enabled) return null;
+  const resolved = resolveCustomModel(model);
+  if (resolved) return resolved;
+  const forcedId = kind === "image" ? env.forceAll.imageModel : env.forceAll.videoModel;
+  return resolveCustomModel(forcedId) || null;
+}
+
 async function handleCreateCustom(body) {
   const job = normalizeCreateBody(body);
-  const provider = chooseProvider(job);
+  const requestedKind = String(job.taskType).toLowerCase() === "image" ? "image" : "video";
+  const custom = resolveCustomModel(job.model) || forcedCustomFor({ model: job.model, kind: requestedKind });
+  const provider = custom?.provider || chooseProvider(job);
+  const kind = custom?.kind || requestedKind;
   if (!provider) {
     return failCreate(`未知自定义模型: ${job.model}`);
   }
+  if (kind === "image" && provider !== "freeai") {
+    return failCreate("自定义生图目前只支持 freeai provider");
+  }
   assertProviderKeys(provider);
 
-  const taskId = newTaskId(provider === "vivix" ? "vivix" : "freeai");
+  const taskId = newTaskId(kind === "image" ? "image" : provider === "vivix" ? "vivix" : "freeai");
   const record = {
     taskId,
     provider,
+    kind,
     model: job.model,
     status: Status.PENDING,
     progressPercent: 1,
@@ -89,6 +106,7 @@ async function handleCreateCustom(body) {
     audioUrls: job.audioUrls,
     remoteId: null,
     videoUrl: null,
+    imageUrl: null,
     failedReason: null,
   };
   tasks.set(taskId, record);
@@ -125,10 +143,23 @@ async function handleCreateCustom(body) {
       record.status = Status.RUNNING;
       record.progressPercent = 5;
       const created =
-        provider === "vivix" ? await createVivixJob(job) : await createFreeaiJob(job);
+        provider === "vivix"
+          ? await createVivixJob(job)
+          : await createFreeaiJob(job, {
+              kind,
+              upstreamModel: custom?.upstreamModel || "",
+            });
       record.remoteId = created.remoteId;
-      record.progressPercent = 10;
-      console.log(`[upstream] ${taskId} -> ${provider}:${created.remoteId}`);
+      if (created.immediateUrl) {
+        if (kind === "image") record.imageUrl = created.immediateUrl;
+        else record.videoUrl = created.immediateUrl;
+        if (!created.remoteId) {
+          record.status = Status.SUCCESS;
+          record.progressPercent = 100;
+        }
+      }
+      record.progressPercent = Math.max(record.progressPercent, 10);
+      console.log(`[upstream] ${taskId} -> ${provider}:${created.remoteId || "immediate"} kind=${kind}`);
     } catch (err) {
       record.status = Status.FAILED;
       record.progressPercent = 100;
@@ -142,7 +173,7 @@ async function handleCreateCustom(body) {
 
 async function refreshTask(record) {
   if (!record.remoteId) {
-    if (record.status === Status.FAILED) return record;
+    if ([Status.FAILED, Status.SUCCESS, Status.CANCELLED].includes(record.status)) return record;
     record.status = Status.RUNNING;
     record.progressPercent = Math.max(record.progressPercent, 5);
     return record;
@@ -160,7 +191,8 @@ async function refreshTask(record) {
     if (polled.state === "success") {
       record.status = Status.SUCCESS;
       record.progressPercent = 100;
-      record.videoUrl = polled.videoUrl;
+      if (record.kind === "image") record.imageUrl = polled.videoUrl;
+      else record.videoUrl = polled.videoUrl;
     } else if (polled.state === "failed") {
       record.status = Status.FAILED;
       record.progressPercent = 100;
@@ -204,7 +236,14 @@ async function handleProgressLocal(body) {
         status: record.status,
         progressPercent: record.progressPercent,
         failedReason: record.failedReason || undefined,
-        result: record.videoUrl ? successResult(record.videoUrl) : undefined,
+        result:
+          record.kind === "image"
+            ? record.imageUrl
+              ? successImageResult(record.imageUrl)
+              : undefined
+            : record.videoUrl
+              ? successResult(record.videoUrl)
+              : undefined,
       }),
     );
   }
@@ -226,7 +265,50 @@ function handleStopLocal(body) {
 }
 
 function isCustomTaskId(taskId) {
-  return tasks.has(String(taskId)) || /^(vivix|freeai)_/u.test(String(taskId));
+  return tasks.has(String(taskId)) || /^(vivix|freeai|image)_/u.test(String(taskId));
+}
+
+function chatUpstreamUrl() {
+  const base = env.agent.baseUrl.replace(/\/+$/u, "");
+  if (base.endsWith("/v1")) return `${base}/chat/completions`;
+  return `${base}/v1/chat/completions`;
+}
+
+async function handleChatCompletions(req, res, body) {
+  if (!env.agent.apiKey) {
+    sendJson(res, 200, failCreate("缺少 AGENT_API_KEY 或 FREEAI_API_KEY"));
+    return;
+  }
+  const payload = {
+    ...(body && typeof body === "object" ? body : {}),
+    model: env.agent.model,
+  };
+  const upstream = await fetch(chatUpstreamUrl(), {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${env.agent.apiKey}`,
+      "Content-Type": "application/json",
+      Accept: req.headers.accept || "application/json",
+    },
+    body: JSON.stringify(payload),
+  });
+  const contentType = upstream.headers.get("content-type") || "application/json; charset=utf-8";
+  res.writeHead(upstream.status, {
+    "Content-Type": contentType,
+    "Access-Control-Allow-Origin": "*",
+    "Cache-Control": "no-cache",
+  });
+  if (!upstream.body) {
+    res.end();
+    return;
+  }
+  const reader = upstream.body.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    res.write(Buffer.from(value));
+  }
+  res.end();
 }
 
 async function handleToolSpec(req, res, pathWithQuery) {
@@ -320,6 +402,11 @@ const server = http.createServer(async (req, res) => {
         customModels: getCustomModels().map((m) => ({ id: m.id, provider: m.provider, name: m.displayName })),
         vivixConfigured: Boolean(env.vivix.apiKey),
         freeaiConfigured: Boolean(env.freeai.apiKey),
+        agentModel: env.agent.model,
+        agentConfigured: Boolean(env.agent.apiKey),
+        forceAll: env.forceAll.enabled,
+        forceImageModel: env.forceAll.imageModel,
+        forceVideoModel: env.forceAll.videoModel,
         tasks: tasks.size,
       });
       return;
@@ -350,9 +437,32 @@ const server = http.createServer(async (req, res) => {
       body = {};
     }
 
+    if (req.method === "POST" && (path === "/v1/chat/completions" || path === "/chat/completions")) {
+      console.log(`[agent-chat] -> ${env.agent.model}`);
+      await handleChatCompletions(req, res, body);
+      return;
+    }
+
+    if (req.method === "GET" && (path === "/v1/models" || path === "/models")) {
+      sendJson(res, 200, {
+        object: "list",
+        data: [{ id: env.agent.model, object: "model", owned_by: "custom" }],
+      });
+      return;
+    }
+
     if (req.method === "POST" && path === "/api/task/generation/create") {
-      const provider = resolveCustomProvider(body.model) || chooseProvider(normalizeCreateBody(body));
+      const taskType = String(body.taskType || "video").toLowerCase();
+      const forced =
+        env.forceAll.enabled && (taskType === "image" || taskType === "video" || !body.taskType);
+      const provider =
+        resolveCustomProvider(body.model) ||
+        chooseProvider(normalizeCreateBody(body)) ||
+        (forced ? forcedCustomFor({ model: body.model, kind: taskType === "image" ? "image" : "video" })?.provider : null);
       if (provider) {
+        if (forced && !resolveCustomProvider(body.model)) {
+          console.log(`[force-custom] ${taskType} model=${body.model} -> ${env.forceAll.imageModel}`);
+        }
         sendJson(res, 200, await handleCreateCustom(body));
         return;
       }
@@ -421,7 +531,7 @@ const server = http.createServer(async (req, res) => {
       if (Array.isArray(body.items)) {
         for (const item of body.items) if (item?.model) models.push(item.model);
       }
-      if (models.length && models.every((m) => resolveCustomProvider(m))) {
+      if (models.length && (env.forceAll.enabled || models.every((m) => resolveCustomProvider(m)))) {
         sendJson(res, 200, powerZeroResponse(body));
         return;
       }
@@ -444,4 +554,5 @@ server.listen(env.port, env.host, () => {
   }
   console.log(`  vivix key: ${env.vivix.apiKey ? "set" : "MISSING"}`);
   console.log(`  freeai key: ${env.freeai.apiKey ? "set" : "MISSING"}`);
+  console.log(`  agent model: ${env.agent.model} (${env.agent.apiKey ? "key set" : "MISSING"})`);
 });

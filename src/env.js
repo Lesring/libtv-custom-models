@@ -45,7 +45,21 @@ export const env = {
     apiKey: required("FREEAI_API_KEY"),
     baseUrl: (process.env.FREEAI_BASE_URL || "https://freeai.token6688.com").replace(/\/+$/u, ""),
     model: process.env.FREEAI_VIDEO_MODEL?.trim() || "seedance-2-0-manju-special",
+    imageModel: process.env.FREEAI_IMAGE_MODEL?.trim() || "gpt-image-2",
     mcpUrl: process.env.FREEAI_MCP_URL?.trim() || "",
+  },
+  agent: {
+    apiKey: required("AGENT_API_KEY") || required("FREEAI_API_KEY"),
+    baseUrl: (
+      process.env.AGENT_BASE_URL?.trim() ||
+      `${(process.env.FREEAI_BASE_URL || "https://freeai.token6688.com").replace(/\/+$/u, "")}/v1`
+    ).replace(/\/+$/u, ""),
+    model: process.env.AGENT_MODEL?.trim() || "deepseek-flash",
+  },
+  forceAll: {
+    enabled: /^(1|true|yes|on)$/iu.test(process.env.FORCE_CUSTOM_ALL?.trim() || ""),
+    imageModel: process.env.FORCE_IMAGE_MODEL?.trim() || "custom-freeai-image",
+    videoModel: process.env.FORCE_VIDEO_MODEL?.trim() || "custom-freeai-seedance",
   },
 };
 

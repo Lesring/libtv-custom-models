@@ -2,19 +2,30 @@
   "models": [
     {
       "id": "custom-vivix-w1.2",
+      "kind": "video",
       "provider": "vivix",
       "displayName": "Vivix W1.2（自定义）",
       "alias": "Vivix",
-      "description": "走本地 shim → api.vivix.ai",
+      "description": "走本地 shim → api.vivix.ai，不扣平台积分",
       "upstreamModel": "vivix-w1.2"
     },
     {
       "id": "custom-freeai-seedance",
+      "kind": "video",
       "provider": "freeai",
       "displayName": "FreeAI Seedance 2.0 漫剧（自定义）",
       "alias": "FreeAI",
-      "description": "走本地 shim → freeai.token6688.com",
+      "description": "走本地 shim → freeai.token6688.com，不扣平台积分",
       "upstreamModel": "seedance-2-0-manju-special"
+    },
+    {
+      "id": "custom-freeai-image",
+      "kind": "image",
+      "provider": "freeai",
+      "displayName": "FreeAI 生图（自定义）",
+      "alias": "FreeAI",
+      "description": "走本地 shim → freeai.token6688.com，不扣平台积分",
+      "upstreamModel": "gpt-image-2"
     }
   ]
 }

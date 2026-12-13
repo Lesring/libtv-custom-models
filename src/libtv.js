@@ -70,6 +70,20 @@ export function successResult(videoUrl) {
   };
 }
 
+export function successImageResult(imageUrl) {
+  return {
+    images: [
+      {
+        imageUrl,
+        url: imageUrl,
+        previewPath: imageUrl,
+        originalPath: imageUrl,
+        storagePath: imageUrl,
+      },
+    ],
+  };
+}
+
 function pickMediaUrl(item) {
   if (typeof item === "string") return item.trim();
   if (!item || typeof item !== "object") return "";

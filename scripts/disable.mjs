@@ -24,6 +24,7 @@ if (!fs.existsSync(libtv)) {
 console.log("=== 还原 LibTV patch 并停止 shim ===\n");
 runNode(path.join(packageRoot, "scripts", "patch-client-inject.mjs"), ["--undo"]);
 runNode(path.join(packageRoot, "scripts", "patch-libtv.mjs"), ["--undo"]);
+runNode(path.join(packageRoot, "scripts", "patch-agent.mjs"), ["--undo"]);
 
 const pidFile = path.join(packageRoot, ".shim.pid");
 if (fs.existsSync(pidFile)) {

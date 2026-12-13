@@ -108,9 +108,28 @@ function patchAll() {
   // overwrite the new chunks with stale JS.
   runNode(path.join(packageRoot, "scripts", "patch-libtv.mjs"));
   runNode(path.join(packageRoot, "scripts", "patch-client-inject.mjs"));
+  // Send the agent's own LLM traffic (main model, context condenser,
+  // sub-agents) to the local shim so it never bills platform tokens.
+  runNode(path.join(packageRoot, "scripts", "patch-agent.mjs"));
+}
+
+function stopPreviousShim() {
+  const pidFile = path.join(packageRoot, ".shim.pid");
+  if (!fs.existsSync(pidFile)) return;
+  const pid = Number(fs.readFileSync(pidFile, "utf8").trim());
+  if (pid > 0) {
+    try {
+      process.kill(pid);
+      console.log(`已停止旧 shim pid=${pid}`);
+    } catch {
+      /* already exited */
+    }
+  }
+  fs.unlinkSync(pidFile);
 }
 
 function startShimDetached() {
+  stopPreviousShim();
   const logDir = path.join(packageRoot, "logs");
   fs.mkdirSync(logDir, { recursive: true });
   const out = fs.openSync(path.join(logDir, "shim.out.log"), "a");
@@ -137,7 +156,7 @@ async function main() {
   const { models } = loadModelsConfig();
   console.log(`自定义模型数: ${models.length}`);
   for (const m of models) {
-    console.log(`  - ${m.id} (${m.provider}) ${m.displayName || ""}`);
+    console.log(`  - ${m.id} [${m.kind || "video"}/${m.provider}] ${m.displayName || ""}`);
   }
 
   console.log("\n正在 patch LibTV…");
@@ -147,7 +166,8 @@ async function main() {
   const pid = startShimDetached();
   console.log(`shim 已后台启动 (pid=${pid})`);
   console.log("健康检查: http://127.0.0.1:18787/health");
-  console.log("\n请完全退出并重新打开 LibTV Desktop，然后在「生成视频」里选自定义模型。");
+  console.log("\n请完全退出并重新打开 LibTV Desktop。");
+  console.log("生图、生视频里会多出「自定义」模型；Agent 对话走 .env 里的 AGENT_MODEL，不走平台积分。");
 }
 
 main().catch((err) => {
