@@ -162,11 +162,14 @@ function pickImageTemplate(tools) {
 
 function applyDisplayName(meta, displayName) {
   const next = { ...meta };
-  for (const key of ["modelName", "name", "title", "label", "displayName", "showName"]) {
-    if (key in next || key === "modelName" || key === "name" || key === "displayName") {
-      next[key] = displayName;
-    }
-  }
+  // Keep the clone as close to the official entry as possible: only touch the
+  // keys the template already uses.
+  if ("modelName" in next || !("name" in next)) next.modelName = displayName;
+  if ("name" in next) next.name = displayName;
+  if ("title" in next) next.title = displayName;
+  if ("label" in next) next.label = displayName;
+  if ("displayName" in next) next.displayName = displayName;
+  if ("showName" in next) next.showName = displayName;
   if (next.nameI18n && typeof next.nameI18n === "object") {
     next.nameI18n = { ...next.nameI18n, zh: displayName, en: displayName, "zh-CN": displayName };
   }
@@ -249,6 +252,22 @@ function resolutionProp(kind) {
  * image2video), so normalise the custom entry to always support the text mode.
  */
 function normalizeGenerativeMeta(meta, kind) {
+  const modeKey = kind === "image" ? "text2image" : "text2video";
+  const otherKey = kind === "image" ? "image2image" : "image2video";
+
+  // If the cloned template is already usable for the text mode, leave it
+  // byte-identical to the official model. Any extra rewriting here has broken
+  // the editor's view builder before (silently non-selectable entries).
+  const settings0 = meta.config && typeof meta.config === "object" ? meta.config.settings : null;
+  const props0 = meta.properties && typeof meta.properties === "object" ? meta.properties : {};
+  const hasTextGroup =
+    settings0 &&
+    typeof settings0 === "object" &&
+    !Array.isArray(settings0) &&
+    Array.isArray(settings0[modeKey]) &&
+    settings0[modeKey].length > 0;
+  if (hasTextGroup && props0.prompt && props0.ratio) return meta;
+
   const next = { ...meta };
   const properties = next.properties && typeof next.properties === "object" ? { ...next.properties } : {};
 
@@ -273,8 +292,6 @@ function normalizeGenerativeMeta(meta, kind) {
   if (kind === "video" && available.includes("duration")) settingsKeys.push("duration");
 
   const existing = next.config && typeof next.config === "object" ? { ...next.config } : {};
-  const modeKey = kind === "image" ? "text2image" : "text2video";
-  const otherKey = kind === "image" ? "image2image" : "image2video";
   const priorSettings =
     existing.settings && typeof existing.settings === "object" && !Array.isArray(existing.settings)
       ? existing.settings
@@ -372,20 +389,25 @@ const DEFAULT_ICON =
   "https://libtv-res.liblib.art/upload-images/70a305c50c704a778db114468830617b/43df57d720f983795db62c96952a44a86d1bc27a.png";
 
 export function buildSupportEntry(custom, template) {
-  const icon = template?.icon || DEFAULT_ICON;
-  return {
+  // Clone the official entry so every field the picker relies on is present,
+  // then override only identity/description.
+  const base = template && typeof template === "object" ? JSON.parse(JSON.stringify(template)) : {};
+  const entry = {
+    ...base,
     modelKey: custom.id,
     modelName: custom.displayName,
-    aliasName: custom.alias || (custom.provider === "vivix" ? "Vivix" : "FreeAI"),
-    platform: ["web", "app", "pc"],
-    description: custom.description,
-    vip: false,
-    studio: true,
-    prefix: [],
-    labels: ["自定义"],
-    icon,
-    estimatedTime: custom.kind === "image" ? "30s" : "3min",
+    description: custom.description || base.description || "",
   };
+  entry.icon = base.icon || DEFAULT_ICON;
+  if (!Array.isArray(entry.prefix)) entry.prefix = [];
+  entry.vip = false;
+  if (!entry.estimatedTime) entry.estimatedTime = custom.kind === "image" ? "30s" : "3min";
+  if (!entry.aliasName) entry.aliasName = custom.alias || (custom.provider === "vivix" ? "Vivix" : "FreeAI");
+  delete entry.memberOnly;
+  delete entry.vipOnly;
+  delete entry.disable;
+  delete entry.disabled;
+  return entry;
 }
 
 export function buildSupportVideoEntry(custom, template) {

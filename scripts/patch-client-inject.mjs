@@ -69,6 +69,7 @@ function buildInjectRuntime() {
   return `${MARK}(()=>{
 const g=typeof globalThis!=="undefined"?globalThis:window;
 g.__cvShimCustoms=function(){return ${modelsJson};};
+g.__cvShimLog=function(tag,data){try{var k="__cvShimLogged_"+tag;if(g[k])return;g[k]=1;console.log("[cvShim] "+tag+" "+JSON.stringify(data))}catch(e){}};
 g.__cvShimClone=function(e){try{return JSON.parse(JSON.stringify(e))}catch(x){return Object.assign({},e)}};
 g.__cvShimKind=function(m){return m&&m.kind==="image"?"image":"video"};
 g.__cvShimRatio=function(){return{component:"singleButton",default:"16:9",displayNameI18nKey:"schema:ratio",enum:["16:9","9:16","1:1","4:3","3:4"].map(function(v){return{displayName:v,value:v}})}};
@@ -92,13 +93,19 @@ g.__cvShimSchemaEntry=function(m,tpl){
     props.modeType=Object.assign({},props.modeType||{},{items:items});
   }
   s.properties=props;
+  var cfg0=s.config&&typeof s.config==="object"?s.config:null;
+  var modeKey=kind==="image"?"text2image":"text2video";
+  var otherKey=kind==="image"?"image2image":"image2video";
+  if(cfg0&&cfg0.settings&&typeof cfg0.settings==="object"&&!Array.isArray(cfg0.settings)
+     &&Array.isArray(cfg0.settings[modeKey])&&cfg0.settings[modeKey].length>0
+     &&props.prompt&&props.ratio&&props.resolution){
+    return s;
+  }
   var avail=Object.keys(props);
   var common=["prompt","ratio","resolution"].filter(function(k){return avail.indexOf(k)>=0});
   if(kind==="video"&&avail.indexOf("duration")>=0)common.push("duration");
   var cfg=s.config&&typeof s.config==="object"?Object.assign({},s.config):{};
   var prior=cfg.settings&&typeof cfg.settings==="object"&&!Array.isArray(cfg.settings)?cfg.settings:{};
-  var modeKey=kind==="image"?"text2image":"text2video";
-  var otherKey=kind==="image"?"image2image":"image2video";
   var carried=[].concat(prior[modeKey]||[],prior[otherKey]||[]).filter(function(k){return avail.indexOf(k)>=0});
   var merged=[];
   common.concat(carried).forEach(function(k){if(merged.indexOf(k)<0)merged.push(k)});
@@ -141,6 +148,14 @@ g.__cvShimInjectSupport=function(s){
     if(!changed){out=Object.assign({},s);changed=true}
     out[key]=next;
   });
+  try{
+    var probe={keys:Object.keys(s)};
+    ["image","video"].forEach(function(k){
+      if(!Array.isArray(out[k]))return;
+      probe[k]={count:out[k].length,custom:out[k].filter(function(x){return x&&String(x.modelKey||"").indexOf("custom-")===0}).map(function(x){return x.modelKey})};
+    });
+    g.__cvShimLog("support",probe);
+  }catch(e){}
   return changed?out:s;
 };
 g.__cvShimInjectSchema=function(s){
@@ -156,6 +171,15 @@ g.__cvShimInjectSchema=function(s){
     if(!changed){out=Object.assign({},s);changed=true}
     out[key]=next;
   });
+  try{
+    var probe={keys:Object.keys(s)};
+    ["imageModels","videoModels","image","video"].forEach(function(k){
+      var m=out[k];
+      if(!m||typeof m!=="object"||Array.isArray(m))return;
+      probe[k]={count:Object.keys(m).length,hasCustom:Object.keys(m).filter(function(x){return x.indexOf("custom-")===0})};
+    });
+    g.__cvShimLog("schema",probe);
+  }catch(e){}
   return changed?out:s;
 };
 g.__cvShimDetectKind=function(schema){
