@@ -54,21 +54,40 @@ Agent 的对话在 App 里已经支持 BYOK（设置 → 模型 → 自定义提
 
 ## Agent
 
-`scripts/patch-agent.mjs`：
+### 结论：不要改内核
 
-1. 改 `resources/canda/config/kernel*.json`：`llm.gateway_protocol = openai_compatible`，`llm.base_url = http://127.0.0.1:18787/v1`，`llm.api_key = local-shim`，`agents[].model = AGENT_MODEL`
-2. 在 `model_registry.yaml` 补一条 `context_window_size`，否则内核拿不到窗口大小会 fail-fast
-3. 重算 `manifest.json` 里对应文件的 `sha256` 和 `size`
+最早的方案是把 `kernel*.json` 的 `llm.gateway_protocol` 改成 `openai_compatible`、`base_url` 指向本机 shim。内核能启动，但一创建账号上下文就失败：
 
-第 3 步不能省。内核启动时会校验 bundle，哈希对不上会直接退出（日志里表现为 `kernelReady:false`、进程停在启动阶段）。
+```text
+activate account execution context: normalize desktop config:
+desktop remote services: vfs.base_url requires the same HTTPS gateway origin and /vfs path
+```
 
-shim 侧：
+内核里有几条强校验（二进制字符串可见）：
 
-- `POST /v1/chat/completions` 透传到 `AGENT_BASE_URL`
-- 强制把 `model` 换成 `AGENT_MODEL`
-- `GET /v1/models` 返回单个模型，方便上游做模型探测
+- `desktop remote services: %s must use https`
+- `desktop remote services: %s requires token_gateway protocol`
+- `desktop remote services: vfs.base_url requires the same HTTPS gateway origin and /vfs path`
+- `desktop remote services: metrics requires the same HTTPS gateway origin and metrics path`
 
-`一键还原` 会调用 `patch-agent.mjs --undo`，从 `.pre-agent.bak` 恢复。
+也就是 `llm.gateway_protocol = openai_compatible` 时，`vfs`、`metrics` 等服务必须和 LLM 网关同源、且走 HTTPS。本地 http shim 不满足，内核直接拒绝。改内核这条路因此废弃，`patch-agent.mjs` 默认不执行。
+
+### 应该怎么做
+
+Agent 的大模型走 App 自带 BYOK：设置 → 模型 → 自定义提供商，填 Base URL / API Key / Model ID。App 会通过 `libtv:settings:set-active-agent-model` 同步到内核，日志里是：
+
+```text
+已同步 Agent 主推理来源到 Canda Kernel
+{"mode":"openai_compatible","providerId":"custom_xxx","modelId":"deepseek-flash"}
+```
+
+这条通道是支持的，不消耗平台 token。
+
+### 仍然会扣积分的部分
+
+Agent 调用**服务端**远程 MCP 的生成工具时（`server=libtv tool=image_generate`），执行发生在 LibTV 服务器，客户端拦截不到，按平台模型计费。客户端侧的 `run_node` / `create_image_node` 走画布创建接口，会被 shim 的 `FORCE_CUSTOM_ALL` 接管。
+
+判断方式：看 `logs/shim.out.log` 有没有 `[custom-create]`。有就是走的你的接口，没有就是服务端生成。
 
 ## 已知取舍
 

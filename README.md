@@ -1,11 +1,11 @@
 # LibTV Custom Models
 
-给 [LibTV Desktop](https://www.liblib.tv) 一键接入**自定义生图 / 生视频模型**，并让内置 Agent 的模型请求走你自己的接口。
+给 [LibTV Desktop](https://www.liblib.tv) 一键接入**自定义生图 / 生视频模型**。
 
 - 生图、生视频的模型列表里各多一项带「自定义」标记的模型
 - 选中自定义模型时走你的 API，积分试算为 0
 - 开启 `FORCE_CUSTOM_ALL=1` 后，画布里**所有**生图/生视频请求都转到你的接口，包括 Agent 默认挑的官方模型
-- Agent 的主模型、上下文压缩、子 Agent 一起改到本机 shim，再由 shim 转发到 `AGENT_BASE_URL`，不再消耗平台 token 额度
+- Agent 的对话模型请用 LibTV 自带的 BYOK（设置 → 模型 → 自定义提供商），这样不消耗平台 token。不要用本项目的 `patch-agent`，内核会因 vfs 同源校验而启动失败
 
 ## 系统要求
 
@@ -23,19 +23,15 @@
 copy .env.example .env
 ```
 
-编辑 `.env`，至少填生成和 Agent 要用的 Key：
+编辑 `.env`，至少填生成要用的 Key：
 
 ```env
 VIDEO_API_KEY=你的_vivix_key
 FREEAI_API_KEY=你的_freeai_key
 FREEAI_IMAGE_MODEL=gpt-image-2
-
-AGENT_API_KEY=你的_chat_key
-AGENT_BASE_URL=https://api.deepseek.com/v1
-AGENT_MODEL=deepseek-flash
 ```
 
-`AGENT_API_KEY` / `AGENT_BASE_URL` 留空时分别回退到 `FREEAI_API_KEY` 和 `FREEAI_BASE_URL/v1`。`AGENT_MODEL` 必须是上游接口真实存在的模型 ID；DeepSeek 官方只接受 `deepseek-flash`、`deepseek-v4-pro`，写成 `deepseek-v4.1-flash` 会被拒绝。
+`AGENT_*` 只在显式开启 `LIBTV_PATCH_AGENT=1` 时使用，默认路径用 App 内的 BYOK。
 
 3. 双击 **`一键启用.bat`**
    （定位 LibTV → patch 客户端与内核 → 后台启动 shim）
@@ -104,7 +100,7 @@ npm start
 2. 模型目录不只画布那份。画布「全部模型」是远端配置 `182`，内置 Agent 的模型菜单是 `appSupportModels`（`355`）。这两份，以及任何已经带模型列表的配置，都会插入自定义项；条目的 `platform` 含 `app`，才能通过 Agent 菜单的平台过滤
 3. 客户端硬注入：保证模型选择器 `support ∩ schema` 能看到自定义项，生图和生视频分别按 `imageModels` / `videoModels` 注入
 4. 生成时按 `modelKey` 判断：自定义 → Vivix/FreeAI；其它 → 原样代理 LibTV。开启 `FORCE_CUSTOM_ALL=1` 后，官方 `modelKey` 也会被换成 `FORCE_IMAGE_MODEL` / `FORCE_VIDEO_MODEL`，积分试算直接返回 0
-5. Agent 侧把 `resources/canda/config/kernel*.json` 的 `llm.gateway_protocol` 改成 `openai_compatible`，`base_url` 指向 `http://127.0.0.1:18787/v1`，并同步更新 `manifest.json` 里的 SHA256，否则内核会拒绝启动。内核发出的 `/v1/chat/completions` 由 shim 原样转发到 `AGENT_BASE_URL`
+5. Agent 的模型走 LibTV 自带 BYOK（设置 → 模型 → 自定义提供商），不消耗平台 token；本项目的 `patch-agent.mjs` 默认不执行。内核有一条强校验：`vfs.base_url` 必须与 `llm.base_url` 同源且是 HTTPS 的 `/vfs`，把 `llm` 指向本机 http 会让内核直接启动失败（`vfs.base_url requires the same HTTPS gateway origin and /vfs path`），所以这条路走不通。
 
 健康检查：<http://127.0.0.1:18787/health>，会列出 `forceAll`、`agentModel` 和 Key 是否就绪。
 

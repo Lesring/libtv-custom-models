@@ -108,9 +108,14 @@ function patchAll() {
   // overwrite the new chunks with stale JS.
   runNode(path.join(packageRoot, "scripts", "patch-libtv.mjs"));
   runNode(path.join(packageRoot, "scripts", "patch-client-inject.mjs"));
-  // Send the agent's own LLM traffic (main model, context condenser,
-  // sub-agents) to the local shim so it never bills platform tokens.
-  runNode(path.join(packageRoot, "scripts", "patch-agent.mjs"));
+  // Do NOT patch the agent kernel by default. The kernel requires every
+  // desktop remote service (vfs/metrics/...) to share the LLM gateway origin
+  // over HTTPS, so a local http shim makes the kernel fail to start.
+  // Use LibTV's own BYOK (Settings → Models) for agent LLM traffic instead.
+  if (process.env.LIBTV_PATCH_AGENT === "1") {
+    console.log("警告: LIBTV_PATCH_AGENT=1 会让内核要求 vfs 与 llm 同源，通常无法启动。");
+    runNode(path.join(packageRoot, "scripts", "patch-agent.mjs"));
+  }
 }
 
 function stopPreviousShim() {
